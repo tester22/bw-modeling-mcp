@@ -24,9 +24,7 @@ import {
 } from './migration-mapping.js';
 import { getBwCapabilities, modelingApiWarning } from '../bw-release.js';
 
-const COMPLEXITY_RANK: Record<Complexity, number> = { low: 1, medium: 2, high: 3 };
-
-interface InventoryItem {
+export interface InventoryItem {
   objectName: string;
   objectType: string;
   description: string;
@@ -37,6 +35,94 @@ interface InventoryItem {
 function warnPrefix(): string {
   const w = modelingApiWarning();
   return w ? w + '\n\n' : '';
+}
+
+/**
+ * Render a list of inventory items as text or json. Shared by the live (REST) inventory
+ * and the RFC-based 7.3 inventory so both produce an identical, skill-consumable payload.
+ */
+export function renderInventory(
+  items: InventoryItem[],
+  errors: string[],
+  opts: { scopeLabel: string; format: 'text' | 'json'; warn?: boolean },
+): string {
+  const byType: Record<string, number> = {};
+  const byPath: Record<TransitionPath, number> = { bridge: 0, native: 0, manual: 0 };
+  const byComplexity: Record<Complexity, number> = { low: 0, medium: 0, high: 0 };
+  for (const it of items) {
+    byType[it.objectType] = (byType[it.objectType] ?? 0) + 1;
+    byPath[it.mapping.recommendedPath]++;
+    byComplexity[it.mapping.complexity]++;
+  }
+  const blockers = items.filter(
+    (it) => it.mapping.recommendedPath === 'manual' || it.mapping.era === '3x',
+  );
+
+  if (opts.format === 'json') {
+    return JSON.stringify(
+      {
+        release: getBwCapabilities(),
+        scope: opts.scopeLabel,
+        totalObjects: items.length,
+        summary: { byType, byPath, byComplexity, manualReviewCount: blockers.length },
+        items: items.map((it) => ({
+          objectName: it.objectName,
+          objectType: it.objectType,
+          description: it.description,
+          status: it.status,
+          classicName: it.mapping.classicName,
+          era: it.mapping.era,
+          recommendedPath: it.mapping.recommendedPath,
+          complexity: it.mapping.complexity,
+          bridgeSuccessor: it.mapping.bridgeSuccessor,
+          datasphereTarget: it.mapping.datasphereTarget,
+          notes: it.mapping.notes,
+        })),
+        errors,
+      },
+      null,
+      2,
+    );
+  }
+
+  const lines: string[] = [];
+  lines.push((opts.warn ? warnPrefix() : '') + `BW → Datasphere migration inventory`);
+  lines.push(`Release: ${getBwCapabilities().label}   Scope: ${opts.scopeLabel}`);
+  lines.push(`Total objects: ${items.length}`);
+  lines.push('');
+  lines.push('By type:           ' + Object.entries(byType).map(([t, n]) => `${t}=${n}`).join('  '));
+  lines.push(`By target path:    bridge=${byPath.bridge}  native=${byPath.native}  manual-review=${byPath.manual}`);
+  lines.push(`By complexity:     low=${byComplexity.low}  medium=${byComplexity.medium}  high=${byComplexity.high}`);
+  lines.push('');
+
+  const typesPresent = Object.keys(byType).sort();
+  for (const t of typesPresent) {
+    const group = items.filter((it) => it.objectType === t);
+    const m = group[0].mapping;
+    lines.push(`── ${t} — ${m.classicName} (${group.length}) ──`);
+    lines.push(`   → Datasphere: ${m.datasphereTarget}`);
+    lines.push(`   → Path: ${m.recommendedPath}   Complexity: ${m.complexity}`);
+    for (const it of group.slice(0, 50)) {
+      lines.push(`   • ${it.objectName.padEnd(32)} ${it.description}`);
+    }
+    if (group.length > 50) lines.push(`   … and ${group.length - 50} more`);
+    lines.push('');
+  }
+
+  if (blockers.length > 0) {
+    lines.push(`⚠ ${blockers.length} object(s) need manual review (no automatic native mapping):`);
+    for (const b of blockers.slice(0, 50)) {
+      lines.push(`   • ${b.objectType} ${b.objectName} — ${b.mapping.notes.split('.')[0]}.`);
+    }
+    lines.push('');
+  }
+
+  if (errors.length > 0) {
+    lines.push('Errors during inventory (some types may be unsupported on this release):');
+    for (const e of errors) lines.push(`   • ${e}`);
+  }
+
+  return lines.join('\n');
 }
 
 // ── bw_migration_inventory ──────────────────────────────────────────────────
@@ -72,87 +158,11 @@ export async function bwMigrationInventory(
     }
   }
 
-  // Summaries
-  const byType: Record<string, number> = {};
-  const byPath: Record<TransitionPath, number> = { bridge: 0, native: 0, manual: 0 };
-  const byComplexity: Record<Complexity, number> = { low: 0, medium: 0, high: 0 };
-  for (const it of items) {
-    byType[it.objectType] = (byType[it.objectType] ?? 0) + 1;
-    byPath[it.mapping.recommendedPath]++;
-    byComplexity[it.mapping.complexity]++;
-  }
-  const blockers = items.filter(
-    (it) => it.mapping.recommendedPath === 'manual' || it.mapping.era === '3x',
-  );
-
-  if (format === 'json') {
-    return JSON.stringify(
-      {
-        release: getBwCapabilities(),
-        searchTerm,
-        types,
-        totalObjects: items.length,
-        summary: { byType, byPath, byComplexity, manualReviewCount: blockers.length },
-        items: items.map((it) => ({
-          objectName: it.objectName,
-          objectType: it.objectType,
-          description: it.description,
-          status: it.status,
-          classicName: it.mapping.classicName,
-          era: it.mapping.era,
-          recommendedPath: it.mapping.recommendedPath,
-          complexity: it.mapping.complexity,
-          bridgeSuccessor: it.mapping.bridgeSuccessor,
-          datasphereTarget: it.mapping.datasphereTarget,
-          notes: it.mapping.notes,
-        })),
-        errors,
-      },
-      null,
-      2,
-    );
-  }
-
-  // Text report
-  const lines: string[] = [];
-  lines.push(warnPrefix() + `BW → Datasphere migration inventory`);
-  lines.push(`Release: ${getBwCapabilities().label}   Search: "${searchTerm}"`);
-  lines.push(`Total objects: ${items.length}`);
-  lines.push('');
-  lines.push('By type:           ' + Object.entries(byType).map(([t, n]) => `${t}=${n}`).join('  '));
-  lines.push(`By target path:    bridge=${byPath.bridge}  native=${byPath.native}  manual-review=${byPath.manual}`);
-  lines.push(`By complexity:     low=${byComplexity.low}  medium=${byComplexity.medium}  high=${byComplexity.high}`);
-  lines.push('');
-
-  // Group items by type for readability
-  const typesPresent = Object.keys(byType).sort();
-  for (const t of typesPresent) {
-    const group = items.filter((it) => it.objectType === t);
-    const m = group[0].mapping;
-    lines.push(`── ${t} — ${m.classicName} (${group.length}) ──`);
-    lines.push(`   → Datasphere: ${m.datasphereTarget}`);
-    lines.push(`   → Path: ${m.recommendedPath}   Complexity: ${m.complexity}`);
-    for (const it of group.slice(0, 50)) {
-      lines.push(`   • ${it.objectName.padEnd(32)} ${it.description}`);
-    }
-    if (group.length > 50) lines.push(`   … and ${group.length - 50} more`);
-    lines.push('');
-  }
-
-  if (blockers.length > 0) {
-    lines.push(`⚠ ${blockers.length} object(s) need manual review (no automatic native mapping):`);
-    for (const b of blockers.slice(0, 50)) {
-      lines.push(`   • ${b.objectType} ${b.objectName} — ${b.mapping.notes.split('.')[0]}.`);
-    }
-    lines.push('');
-  }
-
-  if (errors.length > 0) {
-    lines.push('Errors during inventory (some types may be unsupported on this release):');
-    for (const e of errors) lines.push(`   • ${e}`);
-  }
-
-  return lines.join('\n');
+  return renderInventory(items, errors, {
+    scopeLabel: `"${searchTerm}" (REST, types: ${types.join(',')})`,
+    format,
+    warn: true,
+  });
 }
 
 // ── bw_migration_assess ─────────────────────────────────────────────────────

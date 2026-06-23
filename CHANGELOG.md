@@ -10,6 +10,8 @@
 - `bw_migration_plan` — dependency-ordered wave plan (Foundation → Persistence → Combination → Movement → Orchestration & consumption) with per-wave risk counts
 - `src/tools/migration-mapping.ts` — classic BW (TLOGO) → SAP Datasphere object mapping registry, the single source of truth shared by the tools and the migration skill
 - `bw-to-datasphere-migration` skill (`.claude/skills/`) — analyses a BW landscape and automates the native remodel: inventory → wave plan → per-object assessment → field-level extraction → CSN/JSON artifact generation → deployment via the separate [`sap-datasphere`](https://github.com/secondsky/sap-skills/tree/main/plugins/sap-datasphere) plugin (CLI + MCP) → validation; includes reference docs for object mapping, methodology, and Datasphere artifacts
+- `bw_rfc_inventory` — BW 7.3 fallback inventory (no modeling REST API): reads the BW metadata directory tables (RSDCUBE → InfoCubes + MultiProviders, RSDODSO, RSDIOBJ, RSQISET, RSTRAN, RSUPDINFO, RSBKDTP, RSDS, RSPCCHAIN, RSZCOMPDIR queries) via `RFC_READ_TABLE` over the SOAP RFC service and produces the same annotated inventory as `bw_migration_inventory`
+- `src/rfc-client.ts` — dependency-free RFC-over-SOAP client (`/sap/bc/soap/rfc`, override with `BW_RFC_PATH`); `RFC_READ_TABLE` with robust OFFSET/LENGTH row parsing; no native SAP NW RFC SDK required (`createRfcClientFromEnv`)
 - `bwSearchEntries` / `bwXrefEntries` exported from `tools/search.ts` for structured (non-formatted) consumption by the migration tools
 
 ### Notes

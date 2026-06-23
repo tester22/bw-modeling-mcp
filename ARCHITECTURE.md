@@ -109,9 +109,11 @@ src/
 ├── index.ts              # MCP server entry point, tool definitions and dispatch
 ├── bw-client.ts          # HTTP client (CSRF, session, lock/unlock, GET/PUT/POST/rawGet/rawPost/rawPut)
 ├── bw-release.ts         # BW release/flavor awareness (BW_RELEASE), modeling-API capability warnings
+├── rfc-client.ts         # RFC-over-SOAP client (/sap/bc/soap/rfc) for BW 7.3 — RFC_READ_TABLE, no native SDK
 └── tools/
     ├── migration.ts          # bw_migration_inventory, bw_migration_assess, bw_migration_plan (BW → Datasphere)
     ├── migration-mapping.ts  # classic BW (TLOGO) → SAP Datasphere object mapping registry
+    ├── rfc-inventory.ts      # bw_rfc_inventory — BW 7.3 metadata-table inventory via RFC_READ_TABLE
     ├── activation.ts     # bw_activate, bw_unlock
     ├── adso.ts           # bw_get_adso, bw_create_adso, bw_update_adso
     ├── composite_provider.ts # bw_get_composite_provider
@@ -146,8 +148,13 @@ the existing read endpoints — they do **not** introduce new BW write operation
 
 - **Release awareness** (`src/bw-release.ts`): `BW_RELEASE` (`730`/`740`/`750`/`bw4`) drives a
   capability check. The BW Modeling REST API requires BW 7.4 SP05+ / 7.5 / BW4HANA; on 7.3 the
-  tools return a capability warning and point to an RFC/table extract (BAPI_CUBE_GETDETAIL,
-  BAPI_IOBJ_GETDETAIL, RFC_READ_TABLE of RSDCUBE/RSDODSO/RSDIOBJ/RSTRAN/RSBKDTP/RSDS/RSZELTDIR).
+  REST tools return a capability warning and `bw_rfc_inventory` takes over.
+- **RFC fallback for BW 7.3** (`src/rfc-client.ts`, `src/tools/rfc-inventory.ts`): calls
+  `RFC_READ_TABLE` over the SOAP RFC service (`/sap/bc/soap/rfc`, override `BW_RFC_PATH`) to read
+  the BW metadata directory tables (RSDCUBE/RSDODSO/RSDIOBJ/RSQISET/RSTRAN/RSUPDINFO/RSBKDTP/
+  RSDS/RSPCCHAIN/RSZCOMPDIR). Rows are parsed by field OFFSET/LENGTH (empty DELIMITER) so data
+  cannot corrupt parsing; output reuses the shared `renderInventory()` so it is identical to the
+  REST inventory. No native SAP NW RFC SDK dependency — pure axios + Basic Auth.
 - **Cross-release endpoint choice**: inventory/assess/plan are built on the generic
   `application/atom+xml` search (`/repo/is/bwsearch`) and xref (`/repo/is/xref`) endpoints, which
   are the most likely to survive BW 7.5's media-type version negotiation (versioned object

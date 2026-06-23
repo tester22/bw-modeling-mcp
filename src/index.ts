@@ -31,9 +31,19 @@ import { bwGetProcessChain } from './tools/processchain.js';
 import { bwGetProcessVariant } from './tools/processvariant.js';
 import { bwListRequests, bwGetRequest, bwActivateRequest } from './tools/request_monitor.js';
 import { bwMigrationInventory, bwMigrationAssess, bwMigrationPlan } from './tools/migration.js';
+import { bwRfcInventory } from './tools/rfc-inventory.js';
+import { RfcClient, createRfcClientFromEnv } from './rfc-client.js';
 
 // Single shared client instance (CSRF token + session cookies are reused)
 const client = createClientFromEnv();
+
+// RFC-over-SOAP client for classic BW 7.3 (no modeling REST API). Created lazily so the
+// server starts even when RFC credentials are not configured.
+let rfcClient: RfcClient | null = null;
+function getRfcClient(): RfcClient {
+  if (!rfcClient) rfcClient = createRfcClientFromEnv();
+  return rfcClient;
+}
 
 const server = new Server(
   { name: 'bw-modeling-mcp', version: '0.1.0' },
@@ -1993,6 +2003,41 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
         required: [],
       },
     },
+    {
+      name: 'bw_rfc_inventory',
+      description:
+        'Build a migration inventory for classic SAP BW WITHOUT the BW Modeling REST API — for ' +
+        'BW 7.3 (and other systems where /sap/bw/modeling is unavailable). Reads the BW metadata ' +
+        'directory tables (RSDCUBE → InfoCubes + MultiProviders, RSDODSO, RSDIOBJ, RSQISET, RSTRAN, ' +
+        'RSUPDINFO, RSBKDTP, RSDS, RSPCCHAIN, RSZCOMPDIR queries) via RFC_READ_TABLE over the SOAP RFC ' +
+        'service (/sap/bc/soap/rfc), and annotates each object with its SAP Datasphere target exactly ' +
+        'like bw_migration_inventory. ' +
+        'Requires Basic Auth (BW_USER / BW_PASSWORD), the SOAP RFC ICF node active in SICF, and ' +
+        'RFC_READ_TABLE authorisation. Override the path with BW_RFC_PATH. ' +
+        'Use this when bw_migration_inventory reports a 7.3 capability warning. ' +
+        'NOTE: BW metadata column names are release-sensitive; a failed table is reported individually ' +
+        'while the others still run.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          object_types: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Optional list of types to read (e.g. ["CUBE","ODSO","TRFN"]). Omit for the default set (IOBJ, CUBE/MPRO, ODSO, ISET, TRFN, UPDR, DTPA, RSDS, RSPC, ELEM).',
+          },
+          row_limit: {
+            type: 'number',
+            description: 'Max rows per table (0 = all). Default 1000 to bound large landscapes.',
+          },
+          format: {
+            type: 'string',
+            enum: ['text', 'json'],
+            description: 'Output format. "text" (default): grouped report. "json": machine-consumable payload for the migration skill.',
+          },
+        },
+        required: [],
+      },
+    },
   ],
 }));
 
@@ -2606,6 +2651,15 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         text = await bwMigrationPlan(
           client,
           (args?.search_term as string | undefined) ?? '*',
+          (args?.format as 'text' | 'json' | undefined) ?? 'text',
+        );
+        break;
+
+      case 'bw_rfc_inventory':
+        text = await bwRfcInventory(
+          getRfcClient(),
+          args?.object_types as string[] | undefined,
+          (args?.row_limit as number | undefined) ?? 1000,
           (args?.format as 'text' | 'json' | undefined) ?? 'text',
         );
         break;

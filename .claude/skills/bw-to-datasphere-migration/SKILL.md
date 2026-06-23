@@ -102,15 +102,24 @@ process chain). Run via `datasphere tasks run`.
 
 ## BW 7.3 (no modeling REST API)
 
-The BW Modeling Tools backend (and the `/sap/bw/modeling` REST API this server uses) only
-exists on BW 7.4 SP05+ / 7.5 / BW4HANA. On **7.3 the live tools return a capability
-warning**. Obtain the inventory another way and feed it to this skill manually:
-- RFC-released BAPIs: `BAPI_CUBE_GETDETAIL`, `BAPI_IOBJ_GETDETAIL`.
-- Generic table reads via `RFC_READ_TABLE` of `RSDCUBE`, `RSDODSO`, `RSDIOBJ`, `RSTRAN`,
-  `RSBKDTP`, `RSDS`, `RSZELTDIR`, `RSTLOGOPROP` (mind the 512-byte row-width limit).
-- Or run the **SAP Readiness Check for SAP Datasphere, SAP BW bridge** and the Transfer
-  Cockpit for an official object scan.
-The mapping/methodology in `references/` still applies — only the live extraction differs.
+The BW Modeling Tools backend (and the `/sap/bw/modeling` REST API the other tools use)
+only exists on BW 7.4 SP05+ / 7.5 / BW4HANA, so on **7.3 the REST tools return a capability
+warning**. Use the RFC fallback instead:
+
+- **`bw_rfc_inventory`** (primary) — reads the BW metadata directory tables (RSDCUBE →
+  InfoCubes + MultiProviders, RSDODSO, RSDIOBJ, RSQISET, RSTRAN, RSUPDINFO, RSBKDTP, RSDS,
+  RSPCCHAIN, RSZCOMPDIR) via `RFC_READ_TABLE` over the SOAP RFC service `/sap/bc/soap/rfc`,
+  and returns the **same inventory payload** as `bw_migration_inventory`. Set `BW_RELEASE=730`,
+  ensure Basic Auth (`BW_USER`/`BW_PASSWORD`), the SOAP RFC node is active in SICF, and the
+  user has `RFC_READ_TABLE` authorisation. From there, `bw_migration_plan`'s wave logic and the
+  mapping/methodology in `references/` apply unchanged.
+- Metadata column names are release-sensitive — if a table read fails it is reported
+  individually; adjust the spec in `src/tools/rfc-inventory.ts` for that system if needed.
+- For an official scan, also consider the **SAP Readiness Check for SAP Datasphere, SAP BW
+  bridge** and the Transfer Cockpit (`RSB4HCONV`).
+
+Only the live *extraction* differs on 7.3 — the target-side generation/deployment workflow
+(steps 5–8) is identical.
 
 ## Guardrails
 
