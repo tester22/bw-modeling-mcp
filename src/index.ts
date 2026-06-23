@@ -30,6 +30,7 @@ import { bwGetRoles, bwGetQueryRoles, bwSetQueryRoles, bwGetRoleQueries } from '
 import { bwGetProcessChain } from './tools/processchain.js';
 import { bwGetProcessVariant } from './tools/processvariant.js';
 import { bwListRequests, bwGetRequest, bwActivateRequest } from './tools/request_monitor.js';
+import { bwMigrationInventory, bwMigrationAssess, bwMigrationPlan } from './tools/migration.js';
 
 // Single shared client instance (CSRF token + session cookies are reused)
 const client = createClientFromEnv();
@@ -1903,6 +1904,95 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
         required: ['object_name', 'object_type'],
       },
     },
+    {
+      name: 'bw_migration_inventory',
+      description:
+        'Build a classic SAP BW → SAP Datasphere migration INVENTORY. Searches the landscape for classic ' +
+        'BW object types (InfoObjects, InfoCubes, classic DSOs, MultiProviders, CompositeProviders, InfoSets, ' +
+        'transformations, DTPs, DataSources, process chains, BEx queries, …) and annotates each object with its ' +
+        'recommended SAP Datasphere target, the SAP BW bridge auto-conversion successor, the recommended ' +
+        'transition path (bridge / native / manual) and a complexity rating. ' +
+        'Use this first to scope a migration. Pair with the bw-to-datasphere-migration skill, which turns the ' +
+        'inventory into Datasphere artifacts deployed via the sap-datasphere plugin. ' +
+        'NOTE: requires the BW Modeling REST API (BW 7.4 SP05+ / 7.5 / BW4HANA). On BW 7.3 a capability warning ' +
+        'is returned — supply the inventory via an RFC/table extract instead (set BW_RELEASE=730).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          search_term: {
+            type: 'string',
+            description: 'Search pattern (wildcards supported, e.g. "Z*"). Default "*" to inventory everything. Scope to a naming convention or area prefix to keep the result focused.',
+          },
+          object_types: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Optional list of TLOGO types to include (e.g. ["CUBE","ODSO","MPRO"]). Omit to scan the full classic inventory set.',
+          },
+          format: {
+            type: 'string',
+            enum: ['text', 'json'],
+            description: 'Output format. "text" (default): grouped human-readable report. "json": machine-consumable payload for the migration skill.',
+          },
+        },
+        required: [],
+      },
+    },
+    {
+      name: 'bw_migration_assess',
+      description:
+        'Assess ONE classic BW object for migration to SAP Datasphere. Returns the recommended Datasphere target ' +
+        'object, the SAP BW bridge successor, the recommended transition path and complexity, explicit blockers ' +
+        '(e.g. ABAP routines in transformations, BEx query remodelling, 3.x objects that must be modernised first), ' +
+        'the where-used dependents, and — for persistence objects — a starter CSN entity skeleton. ' +
+        'Use bw_search to find object names first, then run this per object. Follow up with the matching bw_get_* ' +
+        'reader to extract field-level detail before generating the Datasphere artifact.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          object_type: {
+            type: 'string',
+            description: 'TLOGO type of the object (e.g. CUBE, ODSO, MPRO, ISET, IOBJ, TRFN, DTPA, RSDS, ELEM, RSPC).',
+          },
+          object_name: {
+            type: 'string',
+            description: 'Technical name of the object.',
+          },
+          source_system: {
+            type: 'string',
+            description: 'Required when object_type is RSDS (logical source system name).',
+          },
+          format: {
+            type: 'string',
+            enum: ['text', 'json'],
+            description: 'Output format. "text" (default): readable assessment. "json": machine-consumable payload (includes artifact skeleton).',
+          },
+        },
+        required: ['object_type', 'object_name'],
+      },
+    },
+    {
+      name: 'bw_migration_plan',
+      description:
+        'Produce a dependency-ordered WAVE PLAN for migrating a classic BW landscape to SAP Datasphere. ' +
+        'Groups the inventory into five waves — Foundation (master data & sources) → Persistence (tables) → ' +
+        'Combination (views) → Movement (flows) → Orchestration & consumption — and reports per-wave object ' +
+        'counts plus high-complexity / manual-review risk. Use after bw_migration_inventory to plan the sequence.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          search_term: {
+            type: 'string',
+            description: 'Search pattern to scope the landscape (wildcards supported). Default "*".',
+          },
+          format: {
+            type: 'string',
+            enum: ['text', 'json'],
+            description: 'Output format. "text" (default): readable wave plan. "json": machine-consumable payload.',
+          },
+        },
+        required: [],
+      },
+    },
   ],
 }));
 
@@ -2490,6 +2580,33 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           (args?.direction as 'upwards' | 'downwards' | 'both') ?? 'both',
           (args?.levels as number) ?? -1,
           (args?.format as 'text' | 'raw') ?? 'text',
+        );
+        break;
+
+      case 'bw_migration_inventory':
+        text = await bwMigrationInventory(
+          client,
+          (args?.search_term as string | undefined) ?? '*',
+          args?.object_types as string[] | undefined,
+          (args?.format as 'text' | 'json' | undefined) ?? 'text',
+        );
+        break;
+
+      case 'bw_migration_assess':
+        text = await bwMigrationAssess(
+          client,
+          args?.object_type as string,
+          args?.object_name as string,
+          args?.source_system as string | undefined,
+          (args?.format as 'text' | 'json' | undefined) ?? 'text',
+        );
+        break;
+
+      case 'bw_migration_plan':
+        text = await bwMigrationPlan(
+          client,
+          (args?.search_term as string | undefined) ?? '*',
+          (args?.format as 'text' | 'json' | undefined) ?? 'text',
         );
         break;
 

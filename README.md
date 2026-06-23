@@ -201,6 +201,13 @@ CompositeProvider read support and BW repository navigation:
 - Activate loaded data (DSO request activation) — move a finished load from the inbound table into the active data table + change log
 - Uses the BW/4HANA `/sap/bc/.../bw4` manage API (the same operations as the BW/4HANA Cockpit)
 
+### Migration to SAP Datasphere
+- **`bw_migration_inventory`** — annotated inventory of classic BW objects (InfoCubes, classic DSOs, MultiProviders, InfoObjects, transformations, DTPs, DataSources, process chains, BEx queries, …) with the recommended Datasphere target, SAP BW bridge successor, transition path and complexity per object
+- **`bw_migration_assess`** — per-object assessment: target, blockers (ABAP routines, BEx remodel, 3.x objects), where-used dependents, and a starter CSN entity skeleton
+- **`bw_migration_plan`** — dependency-ordered wave plan (Foundation → Persistence → Combination → Movement → Orchestration & consumption)
+- Release-aware (`BW_RELEASE`): clear capability warning on BW 7.3 (no modeling REST API) with an RFC/Readiness-Check fallback path
+- Pairs with the **`bw-to-datasphere-migration` skill** (in `.claude/skills/`), which turns the inventory into Datasphere CSN/JSON artifacts and deploys them via the separate [`sap-datasphere`](https://github.com/secondsky/sap-skills/tree/main/plugins/sap-datasphere) plugin
+
 ### General
 - Search & Where-Used (xref)
 - Activate BW objects (aDSO, InfoObject, Transformation, DTP, DataSource)
@@ -224,8 +231,10 @@ The BW MCP server handles the BW modeling structure — creating the Transformat
 |---|---|
 | SAP BW/4HANA (all versions) | ✅ Full support |
 | SAP BW Bridge (SAP BTP ABAP stack) | ✅ Via cookie authentication (`BW_COOKIE_FILE`) |
+| SAP BW 7.4 SP05+ / 7.5 (on HANA) | ⚠️ Partial — modeling REST API exists; the generic Atom-feed endpoints used by the migration tools (search / xref / dataflow) are the most compatible, but versioned object endpoints may return HTTP 406 (see note) |
+| SAP BW 7.3 | ❌ No modeling REST API — use the migration tools' RFC/Readiness-Check fallback (`BW_RELEASE=730`) |
 
-<p><em><sub>SAP BW on HANA (7.5) is not supported. While individual tools may work, most HTTP communications cannot reliably pass through the server-side version negotiation in BW 7.5, causing most tools to fail with HTTP 406 errors.</sub></em></p>
+<p><em><sub>On SAP BW on HANA (7.5), most versioned object endpoints (e.g. <code>adso-v1_7_0</code>) cannot reliably pass the server-side media-type version negotiation and fail with HTTP 406. The <strong>migration tools</strong> (<code>bw_migration_inventory</code> / <code>_assess</code> / <code>_plan</code>) deliberately rely on the generic <code>application/atom+xml</code> search and xref endpoints, which are far more likely to work cross-release; where live extraction is unavailable, supply the inventory via an RFC/table extract or the SAP Readiness Check (see the <code>bw-to-datasphere-migration</code> skill). On BW 7.3 the modeling REST API does not exist at all.</sub></em></p>
 
 ---
 
@@ -264,6 +273,7 @@ The server is configured via environment variables:
 | `BW_CLIENT` | SAP client (e.g. `001`) | yes |
 | `BW_LANGUAGE` | Language for object texts (e.g. `EN`, `DE`). Default: `DE` | no |
 | `BW_COOKIE_FILE` | Path to a browser-exported cookie file for SAML-/OAuth-fronted systems (e.g. BW Bridge). Netscape or `name=value` format. When set, `BW_USER` / `BW_PASSWORD` are optional. | no |
+| `BW_RELEASE` | Source flavour for the migration tools: `730`, `740`, `750`, or `bw4` (default). Drives release-aware capability warnings (e.g. BW 7.3 has no modeling REST API). | no |
 
 **Cookie authentication (BW Bridge / SAP BTP):** For BW systems that sit behind a SAML or OAuth login (such as BW Bridge on the SAP BTP ABAP stack), Basic Auth is not available. Export the authenticated session cookies from your browser into a file and point `BW_COOKIE_FILE` at it. The login/session approach is analogous to [vibing-steampunk](https://github.com/oisee/vibing-steampunk). When the session expires, refresh the cookie file and restart the server.
 

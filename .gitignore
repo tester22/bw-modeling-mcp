@@ -139,5 +139,7 @@ vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 payloads/
 tests/
-.claude/
+# Ignore local Claude settings, but ship bundled skills with the repo
+.claude/*
+!.claude/skills/
 CLAUDE.md

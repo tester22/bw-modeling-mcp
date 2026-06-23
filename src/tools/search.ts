@@ -1,6 +1,6 @@
 import { BwClient } from '../bw-client.js';
 
-interface SearchEntry {
+export interface SearchEntry {
   objectName: string;
   objectType: string;
   objectStatus: string;
@@ -70,11 +70,11 @@ function formatEntries(entries: SearchEntry[], header: string): string {
  *
  * Returns a formatted list of matching objects.
  */
-export async function bwSearch(
+export async function bwSearchEntries(
   client: BwClient,
   searchTerm: string,
   objectType?: string
-): Promise<string> {
+): Promise<SearchEntry[]> {
   // Wide date range = no date filtering
   const from = '1970-01-01T00%3A00%3A00Z';
   const to = '2099-12-31T23%3A59%3A59Z';
@@ -89,8 +89,15 @@ export async function bwSearch(
     `&changedOnFrom=${from}&changedOnTo=${to}`;
 
   const result = await client.get(path, 'application/atom+xml;type=feed');
-  const entries = parseAtomEntries(result.body);
+  return parseAtomEntries(result.body);
+}
 
+export async function bwSearch(
+  client: BwClient,
+  searchTerm: string,
+  objectType?: string
+): Promise<string> {
+  const entries = await bwSearchEntries(client, searchTerm, objectType);
   const header = `BW Search: "${searchTerm}"` + (objectType ? ` (type: ${objectType.toUpperCase()})` : '');
   return formatEntries(entries, header);
 }
@@ -112,12 +119,12 @@ function padRsdsObjectName(objectName: string): string {
  * Returns all objects that use (reference) the given object.
  * Key use: find the Transformation and DTPs that reference an aDSO.
  */
-export async function bwXref(
+export async function bwXrefEntries(
   client: BwClient,
   objectType: string,
   objectName: string,
   sourceSystem?: string,
-): Promise<string> {
+): Promise<SearchEntry[]> {
   let resolvedName: string;
   if (objectType.toUpperCase() === 'RSDS') {
     if (!sourceSystem) throw new Error('bw_xref with object_type RSDS requires source_system parameter.');
@@ -132,8 +139,16 @@ export async function bwXref(
     `&objectName=${encodeURIComponent(resolvedName)}`;
 
   const result = await client.get(path, 'application/atom+xml;type=feed');
-  const entries = parseAtomEntries(result.body);
+  return parseAtomEntries(result.body);
+}
 
+export async function bwXref(
+  client: BwClient,
+  objectType: string,
+  objectName: string,
+  sourceSystem?: string,
+): Promise<string> {
+  const entries = await bwXrefEntries(client, objectType, objectName, sourceSystem);
   const header = `Where-used (xref): ${objectType.toUpperCase()} ${objectName.toUpperCase()}`;
   return formatEntries(entries, header);
 }
