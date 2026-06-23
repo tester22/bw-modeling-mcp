@@ -109,7 +109,7 @@ src/
 ├── index.ts              # MCP server entry point, tool definitions and dispatch
 ├── bw-client.ts          # HTTP client (CSRF, session, lock/unlock, GET/PUT/POST/rawGet/rawPost/rawPut)
 ├── bw-release.ts         # BW release/flavor awareness (BW_RELEASE), modeling-API capability warnings
-├── rfc-client.ts         # RFC-over-SOAP client (/sap/bc/soap/rfc) for BW 7.3 — RFC_READ_TABLE, no native SDK
+├── rfc-client.ts         # Native RFC client (node-rfc) for BW 7.3 — RFC_READ_TABLE + any BAPI via call()
 └── tools/
     ├── migration.ts          # bw_migration_inventory, bw_migration_assess, bw_migration_plan (BW → Datasphere)
     ├── migration-mapping.ts  # classic BW (TLOGO) → SAP Datasphere object mapping registry
@@ -150,12 +150,17 @@ the existing read endpoints — they do **not** introduce new BW write operation
 - **Release awareness** (`src/bw-release.ts`): `BW_RELEASE` (`730`/`740`/`750`/`bw4`) drives a
   capability check. The BW Modeling REST API requires BW 7.4 SP05+ / 7.5 / BW4HANA; on 7.3 the
   REST tools return a capability warning and `bw_rfc_inventory` takes over.
-- **RFC fallback for BW 7.3** (`src/rfc-client.ts`, `src/tools/rfc-inventory.ts`): calls
-  `RFC_READ_TABLE` over the SOAP RFC service (`/sap/bc/soap/rfc`, override `BW_RFC_PATH`) to read
-  the BW metadata directory tables (RSDCUBE/RSDODSO/RSDIOBJ/RSQISET/RSTRAN/RSUPDINFO/RSBKDTP/
-  RSDS/RSPCCHAIN/RSZCOMPDIR). Rows are parsed by field OFFSET/LENGTH (empty DELIMITER) so data
-  cannot corrupt parsing; output reuses the shared `renderInventory()` so it is identical to the
-  REST inventory. No native SAP NW RFC SDK dependency — pure axios + Basic Auth.
+- **RFC fallback for BW 7.3** (`src/rfc-client.ts`, `src/tools/rfc-inventory.ts`,
+  `src/tools/rfc-detail.ts`): uses native RFC via the official `node-rfc` binding (SAP NW RFC
+  SDK), so it calls real function modules with structured parameters — `RFC_READ_TABLE` for the
+  metadata directory tables (RSDCUBE/RSDODSO/RSDIOBJ/RSQISET/RSTRAN/RSUPDINFO/RSBKDTP/RSDS/
+  RSPCCHAIN/RSZCOMPDIR) and `RfcClient.call()` for any BAPI. `node-rfc` is an **optional**
+  dependency, loaded lazily via `createRequire` so the project builds and the REST tools run
+  without the SDK present; a clear error is raised only when an RFC tool is actually invoked
+  without it. Connection params come from `BW_ASHOST`/`BW_SYSNR` (direct) or
+  `BW_MSHOST`/`BW_R3NAME`/`BW_GROUP` (load-balanced). Rows are parsed by field OFFSET/LENGTH
+  (empty DELIMITER) so data cannot corrupt parsing; output reuses the shared `renderInventory()`
+  so it is identical to the REST inventory.
 - **Cross-release endpoint choice**: inventory/assess/plan are built on the generic
   `application/atom+xml` search (`/repo/is/bwsearch`) and xref (`/repo/is/xref`) endpoints, which
   are the most likely to survive BW 7.5's media-type version negotiation (versioned object

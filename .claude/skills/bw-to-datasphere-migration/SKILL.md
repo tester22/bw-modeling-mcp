@@ -108,11 +108,12 @@ warning**. Use the RFC fallback instead:
 
 - **`bw_rfc_inventory`** (primary) — reads the BW metadata directory tables (RSDCUBE →
   InfoCubes + MultiProviders, RSDODSO, RSDIOBJ, RSQISET, RSTRAN, RSUPDINFO, RSBKDTP, RSDS,
-  RSPCCHAIN, RSZCOMPDIR) via `RFC_READ_TABLE` over the SOAP RFC service `/sap/bc/soap/rfc`,
-  and returns the **same inventory payload** as `bw_migration_inventory`. Set `BW_RELEASE=730`,
-  ensure Basic Auth (`BW_USER`/`BW_PASSWORD`), the SOAP RFC node is active in SICF, and the
-  user has `RFC_READ_TABLE` authorisation. From there, `bw_migration_plan`'s wave logic and the
-  mapping/methodology in `references/` apply unchanged.
+  RSPCCHAIN, RSZCOMPDIR) via native-RFC `RFC_READ_TABLE` (`node-rfc`), and returns the **same
+  inventory payload** as `bw_migration_inventory`. Set `BW_RELEASE=730`, provide an RFC
+  connection (`BW_USER`/`BW_PASSWORD` + `BW_ASHOST`/`BW_SYSNR`, or `BW_MSHOST`/`BW_R3NAME`),
+  install the SAP NW RFC SDK + the optional `node-rfc` package, and ensure the user has
+  `RFC_READ_TABLE` (`S_RFC`/`S_TABU`) authorisation. From there, `bw_migration_plan`'s wave logic
+  and the mapping/methodology in `references/` apply unchanged.
 - **`bw_rfc_object_detail`** — field-level drill-down for one object (the 7.3 stand-in for the
   REST detail tools): contained InfoObjects, MultiProvider PartProviders, InfoObject
   char/key-figure detail, transformation/DTP source→target wiring, DataSource fields, and

@@ -1,13 +1,13 @@
 /**
  * RFC-based field-level object detail for classic SAP BW (primarily BW 7.3, no modeling
  * REST API). Companion to bw_rfc_inventory: given one object, reads its association/detail
- * tables via RFC_READ_TABLE (SOAP RFC) to return the contained InfoObjects, key/data
- * fields, source/target wiring, etc.
+ * tables via RFC_READ_TABLE (native RFC, node-rfc) to return the contained InfoObjects,
+ * key/data fields, source/target wiring, etc.
  *
- * Why table reads instead of BAPI_CUBE_GETDETAIL / BAPI_IOBJ_GETDETAIL: those BAPIs return
- * deeply nested table parameters that are brittle to parse over the SOAP RFC envelope.
- * RFC_READ_TABLE yields flat, fixed-width rows the existing client parses reliably. For
- * callers who do want a BAPI, RfcClient.callRfc() exposes the raw path.
+ * Table reads (rather than BAPI_CUBE_GETDETAIL / BAPI_IOBJ_GETDETAIL) keep the output flat
+ * and uniform across object types and reuse the same OFFSET/LENGTH parsing as the inventory.
+ * Now that the client speaks native RFC, those BAPIs are also viable — call them directly via
+ * RfcClient.call(fm, params) when you need their richer, structured detail.
  *
  * NOTE ON FIELD NAMES: BW metadata column names are release-sensitive. Each section is read
  * independently and its error isolated, so an unknown column on one section never sinks the

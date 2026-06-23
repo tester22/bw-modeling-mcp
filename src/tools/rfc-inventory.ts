@@ -1,7 +1,7 @@
 /**
  * RFC-based migration inventory for classic SAP BW (primarily BW 7.3, which has no BW
- * Modeling REST API). Reads the BW metadata directory tables via RFC_READ_TABLE (SOAP RFC)
- * and produces the same inventory payload as bw_migration_inventory, so the
+ * Modeling REST API). Reads the BW metadata directory tables via RFC_READ_TABLE (native RFC,
+ * node-rfc) and produces the same inventory payload as bw_migration_inventory, so the
  * bw-to-datasphere-migration skill consumes both identically.
  *
  * NOTE ON FIELD NAMES: BW metadata table/column names are release-sensitive. The specs

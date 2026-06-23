@@ -38,6 +38,9 @@
     "axios": "^1.7.0",
     "fast-xml-parser": "^4.3.0"
   },
+  "optionalDependencies": {
+    "node-rfc": "^3.3.1"
+  },
   "devDependencies": {
     "@types/node": "^20.0.0",
     "typescript": "^5.0.0"

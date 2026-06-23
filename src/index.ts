@@ -38,8 +38,8 @@ import { RfcClient, createRfcClientFromEnv } from './rfc-client.js';
 // Single shared client instance (CSRF token + session cookies are reused)
 const client = createClientFromEnv();
 
-// RFC-over-SOAP client for classic BW 7.3 (no modeling REST API). Created lazily so the
-// server starts even when RFC credentials are not configured.
+// Native RFC client (node-rfc) for classic BW 7.3 (no modeling REST API). Created lazily so
+// the server starts even when RFC is not configured or the SAP NW RFC SDK is absent.
 let rfcClient: RfcClient | null = null;
 function getRfcClient(): RfcClient {
   if (!rfcClient) rfcClient = createRfcClientFromEnv();
@@ -2010,11 +2010,11 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
         'Build a migration inventory for classic SAP BW WITHOUT the BW Modeling REST API — for ' +
         'BW 7.3 (and other systems where /sap/bw/modeling is unavailable). Reads the BW metadata ' +
         'directory tables (RSDCUBE → InfoCubes + MultiProviders, RSDODSO, RSDIOBJ, RSQISET, RSTRAN, ' +
-        'RSUPDINFO, RSBKDTP, RSDS, RSPCCHAIN, RSZCOMPDIR queries) via RFC_READ_TABLE over the SOAP RFC ' +
-        'service (/sap/bc/soap/rfc), and annotates each object with its SAP Datasphere target exactly ' +
+        'RSUPDINFO, RSBKDTP, RSDS, RSPCCHAIN, RSZCOMPDIR queries) via RFC_READ_TABLE over native RFC ' +
+        '(node-rfc), and annotates each object with its SAP Datasphere target exactly ' +
         'like bw_migration_inventory. ' +
-        'Requires Basic Auth (BW_USER / BW_PASSWORD), the SOAP RFC ICF node active in SICF, and ' +
-        'RFC_READ_TABLE authorisation. Override the path with BW_RFC_PATH. ' +
+        'Requires an RFC connection (BW_USER/BW_PASSWORD + BW_ASHOST/BW_SYSNR or BW_MSHOST), the ' +
+        'SAP NW RFC SDK installed with the node-rfc package, and RFC_READ_TABLE (S_RFC/S_TABU) authorisation. ' +
         'Use this when bw_migration_inventory reports a 7.3 capability warning. ' +
         'NOTE: BW metadata column names are release-sensitive; a failed table is reported individually ' +
         'while the others still run.',
@@ -2044,12 +2044,12 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
       description:
         'Field-level detail for a single classic SAP BW object WITHOUT the modeling REST API — ' +
         'the BW 7.3 companion to bw_rfc_inventory. Reads the object\'s association/detail tables ' +
-        'via RFC_READ_TABLE over the SOAP RFC service: InfoObjects of a CUBE/MPRO (RSDCUBEIOBJ), ' +
+        'via RFC_READ_TABLE over native RFC (node-rfc): InfoObjects of a CUBE/MPRO (RSDCUBEIOBJ), ' +
         'PartProviders of a MultiProvider, key/data fields of an ODSO (RSDODSOIOBJ), InfoObject ' +
         'base/char/key-figure detail (RSDIOBJ/RSDCHA/RSDKYF), transformation and DTP source/target ' +
         '(RSTRAN/RSBKDTP), DataSource fields (RSDS/RSDSSEGFD), and process-chain steps (RSPCCHAIN). ' +
-        'Requires the same setup as bw_rfc_inventory (Basic Auth, SOAP RFC node active, ' +
-        'RFC_READ_TABLE authorisation; BW_RFC_PATH to override the path). ' +
+        'Requires the same setup as bw_rfc_inventory (RFC connection, SAP NW RFC SDK + node-rfc, ' +
+        'RFC_READ_TABLE authorisation). ' +
         'NOTE: BW metadata column names are release-sensitive; each section is read independently ' +
         'and its error reported in isolation.',
       inputSchema: {
@@ -2739,6 +2739,14 @@ async function main(): Promise<void> {
   await server.connect(transport);
   // Log to stderr only (stdout is used for MCP protocol messages)
   process.stderr.write('bw-modeling-mcp server started\n');
+
+  // Close the native RFC connection cleanly on shutdown.
+  const shutdown = async () => {
+    if (rfcClient) await rfcClient.close();
+    process.exit(0);
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
 }
 
 main().catch((err) => {
