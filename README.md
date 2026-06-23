@@ -206,6 +206,7 @@ CompositeProvider read support and BW repository navigation:
 - **`bw_migration_assess`** — per-object assessment: target, blockers (ABAP routines, BEx remodel, 3.x objects), where-used dependents, and a starter CSN entity skeleton
 - **`bw_migration_plan`** — dependency-ordered wave plan (Foundation → Persistence → Combination → Movement → Orchestration & consumption)
 - **`bw_rfc_inventory`** — BW 7.3 fallback: builds the same inventory by reading the BW metadata tables (RSDCUBE, RSDODSO, RSDIOBJ, RSTRAN, RSBKDTP, RSDS, RSZCOMPDIR, …) via `RFC_READ_TABLE` over the SOAP RFC service — no native SAP NW RFC SDK required, no modeling REST API needed
+- **`bw_rfc_object_detail`** — BW 7.3 field-level drill-down for one object: contained InfoObjects (RSDCUBEIOBJ/RSDODSOIOBJ), MultiProvider PartProviders, InfoObject char/key-figure detail (RSDCHA/RSDKYF), transformation/DTP source→target (RSTRAN/RSBKDTP), DataSource fields (RSDSSEGFD), process-chain steps — all via `RFC_READ_TABLE`
 - Release-aware (`BW_RELEASE`): clear capability warning on BW 7.3 (no modeling REST API), with `bw_rfc_inventory` as the live fallback
 - Pairs with the **`bw-to-datasphere-migration` skill** (in `.claude/skills/`), which turns the inventory into Datasphere CSN/JSON artifacts and deploys them via the separate [`sap-datasphere`](https://github.com/secondsky/sap-skills/tree/main/plugins/sap-datasphere) plugin
 

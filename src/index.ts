@@ -32,6 +32,7 @@ import { bwGetProcessVariant } from './tools/processvariant.js';
 import { bwListRequests, bwGetRequest, bwActivateRequest } from './tools/request_monitor.js';
 import { bwMigrationInventory, bwMigrationAssess, bwMigrationPlan } from './tools/migration.js';
 import { bwRfcInventory } from './tools/rfc-inventory.js';
+import { bwRfcObjectDetail } from './tools/rfc-detail.js';
 import { RfcClient, createRfcClientFromEnv } from './rfc-client.js';
 
 // Single shared client instance (CSRF token + session cookies are reused)
@@ -2038,6 +2039,43 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
         required: [],
       },
     },
+    {
+      name: 'bw_rfc_object_detail',
+      description:
+        'Field-level detail for a single classic SAP BW object WITHOUT the modeling REST API — ' +
+        'the BW 7.3 companion to bw_rfc_inventory. Reads the object\'s association/detail tables ' +
+        'via RFC_READ_TABLE over the SOAP RFC service: InfoObjects of a CUBE/MPRO (RSDCUBEIOBJ), ' +
+        'PartProviders of a MultiProvider, key/data fields of an ODSO (RSDODSOIOBJ), InfoObject ' +
+        'base/char/key-figure detail (RSDIOBJ/RSDCHA/RSDKYF), transformation and DTP source/target ' +
+        '(RSTRAN/RSBKDTP), DataSource fields (RSDS/RSDSSEGFD), and process-chain steps (RSPCCHAIN). ' +
+        'Requires the same setup as bw_rfc_inventory (Basic Auth, SOAP RFC node active, ' +
+        'RFC_READ_TABLE authorisation; BW_RFC_PATH to override the path). ' +
+        'NOTE: BW metadata column names are release-sensitive; each section is read independently ' +
+        'and its error reported in isolation.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          object_type: {
+            type: 'string',
+            description: 'TLOGO type of the object: CUBE, MPRO, ODSO, IOBJ, TRFN, DTPA, RSDS, or RSPC.',
+          },
+          object_name: {
+            type: 'string',
+            description: 'Technical name of the object (e.g. "ZCUBE1", "0MATERIAL").',
+          },
+          row_limit: {
+            type: 'number',
+            description: 'Max rows per detail section (0 = all). Default 0.',
+          },
+          format: {
+            type: 'string',
+            enum: ['text', 'json'],
+            description: 'Output format. "text" (default): grouped report. "json": machine-consumable payload.',
+          },
+        },
+        required: ['object_type', 'object_name'],
+      },
+    },
   ],
 }));
 
@@ -2660,6 +2698,16 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           getRfcClient(),
           args?.object_types as string[] | undefined,
           (args?.row_limit as number | undefined) ?? 1000,
+          (args?.format as 'text' | 'json' | undefined) ?? 'text',
+        );
+        break;
+
+      case 'bw_rfc_object_detail':
+        text = await bwRfcObjectDetail(
+          getRfcClient(),
+          args?.object_type as string,
+          args?.object_name as string,
+          (args?.row_limit as number | undefined) ?? 0,
           (args?.format as 'text' | 'json' | undefined) ?? 'text',
         );
         break;

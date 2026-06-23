@@ -113,6 +113,11 @@ warning**. Use the RFC fallback instead:
   ensure Basic Auth (`BW_USER`/`BW_PASSWORD`), the SOAP RFC node is active in SICF, and the
   user has `RFC_READ_TABLE` authorisation. From there, `bw_migration_plan`'s wave logic and the
   mapping/methodology in `references/` apply unchanged.
+- **`bw_rfc_object_detail`** — field-level drill-down for one object (the 7.3 stand-in for the
+  REST detail tools): contained InfoObjects, MultiProvider PartProviders, InfoObject
+  char/key-figure detail, transformation/DTP source→target wiring, DataSource fields, and
+  process-chain steps. Use it to flesh out a wave's objects before generating Datasphere
+  artifacts (steps 5–8).
 - Metadata column names are release-sensitive — if a table read fails it is reported
   individually; adjust the spec in `src/tools/rfc-inventory.ts` for that system if needed.
 - For an official scan, also consider the **SAP Readiness Check for SAP Datasphere, SAP BW

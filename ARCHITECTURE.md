@@ -114,6 +114,7 @@ src/
     ├── migration.ts          # bw_migration_inventory, bw_migration_assess, bw_migration_plan (BW → Datasphere)
     ├── migration-mapping.ts  # classic BW (TLOGO) → SAP Datasphere object mapping registry
     ├── rfc-inventory.ts      # bw_rfc_inventory — BW 7.3 metadata-table inventory via RFC_READ_TABLE
+    ├── rfc-detail.ts         # bw_rfc_object_detail — BW 7.3 field-level object detail via RFC_READ_TABLE
     ├── activation.ts     # bw_activate, bw_unlock
     ├── adso.ts           # bw_get_adso, bw_create_adso, bw_update_adso
     ├── composite_provider.ts # bw_get_composite_provider
