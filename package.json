@@ -1,7 +1,7 @@
 {
   "name": "bw-modeling-mcp",
-  "version": "0.8.0",
-  "description": "MCP server for agentic AI-assisted development in SAP BW/4HANA",
+  "version": "0.9.0",
+  "description": "MCP server for agentic AI-assisted development in SAP BW/4HANA and classic SAP BW (7.3/7.4/7.5), with tooling to analyse and automate migration to SAP Datasphere",
   "type": "module",
   "main": "dist/index.js",
   "bin": {
@@ -20,6 +20,9 @@
     "sap",
     "bw",
     "bw4hana",
+    "netweaver-bw",
+    "datasphere",
+    "migration",
     "mcp",
     "model-context-protocol",
     "agentic-ai",
@@ -34,6 +37,9 @@
     "@modelcontextprotocol/sdk": "^1.0.0",
     "axios": "^1.7.0",
     "fast-xml-parser": "^4.3.0"
+  },
+  "optionalDependencies": {
+    "node-rfc": "^3.3.1"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

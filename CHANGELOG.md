@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.9.0] — 2026-06-23
+
+### Added
+
+- Classic SAP BW (NetWeaver BW 7.3 / 7.4 / 7.5) awareness via the new `BW_RELEASE` environment variable (`730` / `740` / `750` / `bw4`, default `bw4`) and `src/bw-release.ts`; the BW Modeling REST API requires 7.4 SP05+ / 7.5 / BW4HANA, so on 7.3 the migration tools return a clear capability warning and point to the native-RFC fallback (`bw_rfc_inventory` / `bw_rfc_object_detail`)
+- `bw_migration_inventory` — annotated classic BW → SAP Datasphere migration inventory: searches the landscape for classic object types (InfoObjects, InfoCubes, classic DSOs, MultiProviders, CompositeProviders, InfoSets, transformations, DTPs, DataSources, process chains, BEx queries, …) and annotates each object with its recommended Datasphere target, SAP BW bridge successor, transition path (bridge/native/manual) and complexity; `format="json"` for downstream automation
+- `bw_migration_assess` — per-object migration assessment: target, blockers (ABAP/AMDP routines, BEx remodel, 3.x objects to modernise first), where-used dependents, and a starter CSN entity skeleton for persistence objects
+- `bw_migration_plan` — dependency-ordered wave plan (Foundation → Persistence → Combination → Movement → Orchestration & consumption) with per-wave risk counts
+- `src/tools/migration-mapping.ts` — classic BW (TLOGO) → SAP Datasphere object mapping registry, the single source of truth shared by the tools and the migration skill
+- `bw-to-datasphere-migration` skill (`.claude/skills/`) — analyses a BW landscape and automates the native remodel: inventory → wave plan → per-object assessment → field-level extraction → CSN/JSON artifact generation → deployment via the separate [`sap-datasphere`](https://github.com/secondsky/sap-skills/tree/main/plugins/sap-datasphere) plugin (CLI + MCP) → validation; includes reference docs for object mapping, methodology, and Datasphere artifacts
+- `bw_rfc_inventory` — BW 7.3 fallback inventory (no modeling REST API): reads the BW metadata directory tables (RSDCUBE → InfoCubes + MultiProviders, RSDODSO, RSDIOBJ, RSQISET, RSTRAN, RSUPDINFO, RSBKDTP, RSDS, RSPCCHAIN, RSZCOMPDIR queries) via native-RFC `RFC_READ_TABLE` and produces the same annotated inventory as `bw_migration_inventory`
+- `bw_rfc_object_detail` — BW 7.3 field-level drill-down for a single object via native-RFC `RFC_READ_TABLE`: contained InfoObjects (RSDCUBEIOBJ/RSDODSOIOBJ), MultiProvider PartProviders, InfoObject char/key-figure detail (RSDCHA/RSDKYF), transformation/DTP source→target (RSTRAN/RSBKDTP), DataSource fields (RSDSSEGFD), process-chain steps; per-section error isolation for release-sensitive column names
+- `src/rfc-client.ts` — native RFC client built on the official `node-rfc` binding (SAP NW RFC SDK), added as an **optional** dependency and loaded lazily so the project builds and the REST tools run without it. Calls real function modules with structured parameters: `readTable()` (`RFC_READ_TABLE`, robust OFFSET/LENGTH parsing) plus generic `call(fm, params)` for any BAPI. Connection via `BW_ASHOST`/`BW_SYSNR` (direct) or `BW_MSHOST`/`BW_R3NAME`/`BW_GROUP` (load-balanced); `createRfcClientFromEnv()`
+- `bwSearchEntries` / `bwXrefEntries` exported from `tools/search.ts` for structured (non-formatted) consumption by the migration tools
+
+### Notes
+
+- The migration tools intentionally use the generic `application/atom+xml` search and xref endpoints (most compatible across BW releases) rather than versioned object endpoints, which often return HTTP 406 on BW 7.5 due to server-side media-type version negotiation.
+
 ## [0.8.0] — 2026-06-09
 
 ### Added

@@ -30,9 +30,21 @@ import { bwGetRoles, bwGetQueryRoles, bwSetQueryRoles, bwGetRoleQueries } from '
 import { bwGetProcessChain } from './tools/processchain.js';
 import { bwGetProcessVariant } from './tools/processvariant.js';
 import { bwListRequests, bwGetRequest, bwActivateRequest } from './tools/request_monitor.js';
+import { bwMigrationInventory, bwMigrationAssess, bwMigrationPlan } from './tools/migration.js';
+import { bwRfcInventory } from './tools/rfc-inventory.js';
+import { bwRfcObjectDetail } from './tools/rfc-detail.js';
+import { RfcClient, createRfcClientFromEnv } from './rfc-client.js';
 
 // Single shared client instance (CSRF token + session cookies are reused)
 const client = createClientFromEnv();
+
+// Native RFC client (node-rfc) for classic BW 7.3 (no modeling REST API). Created lazily so
+// the server starts even when RFC is not configured or the SAP NW RFC SDK is absent.
+let rfcClient: RfcClient | null = null;
+function getRfcClient(): RfcClient {
+  if (!rfcClient) rfcClient = createRfcClientFromEnv();
+  return rfcClient;
+}
 
 const server = new Server(
   { name: 'bw-modeling-mcp', version: '0.1.0' },
@@ -1903,6 +1915,167 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
         required: ['object_name', 'object_type'],
       },
     },
+    {
+      name: 'bw_migration_inventory',
+      description:
+        'Build a classic SAP BW → SAP Datasphere migration INVENTORY. Searches the landscape for classic ' +
+        'BW object types (InfoObjects, InfoCubes, classic DSOs, MultiProviders, CompositeProviders, InfoSets, ' +
+        'transformations, DTPs, DataSources, process chains, BEx queries, …) and annotates each object with its ' +
+        'recommended SAP Datasphere target, the SAP BW bridge auto-conversion successor, the recommended ' +
+        'transition path (bridge / native / manual) and a complexity rating. ' +
+        'Use this first to scope a migration. Pair with the bw-to-datasphere-migration skill, which turns the ' +
+        'inventory into Datasphere artifacts deployed via the sap-datasphere plugin. ' +
+        'NOTE: requires the BW Modeling REST API (BW 7.4 SP05+ / 7.5 / BW4HANA). On BW 7.3 a capability warning ' +
+        'is returned — supply the inventory via an RFC/table extract instead (set BW_RELEASE=730).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          search_term: {
+            type: 'string',
+            description: 'Search pattern (wildcards supported, e.g. "Z*"). Default "*" to inventory everything. Scope to a naming convention or area prefix to keep the result focused.',
+          },
+          object_types: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Optional list of TLOGO types to include (e.g. ["CUBE","ODSO","MPRO"]). Omit to scan the full classic inventory set.',
+          },
+          format: {
+            type: 'string',
+            enum: ['text', 'json'],
+            description: 'Output format. "text" (default): grouped human-readable report. "json": machine-consumable payload for the migration skill.',
+          },
+        },
+        required: [],
+      },
+    },
+    {
+      name: 'bw_migration_assess',
+      description:
+        'Assess ONE classic BW object for migration to SAP Datasphere. Returns the recommended Datasphere target ' +
+        'object, the SAP BW bridge successor, the recommended transition path and complexity, explicit blockers ' +
+        '(e.g. ABAP routines in transformations, BEx query remodelling, 3.x objects that must be modernised first), ' +
+        'the where-used dependents, and — for persistence objects — a starter CSN entity skeleton. ' +
+        'Use bw_search to find object names first, then run this per object. Follow up with the matching bw_get_* ' +
+        'reader to extract field-level detail before generating the Datasphere artifact.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          object_type: {
+            type: 'string',
+            description: 'TLOGO type of the object (e.g. CUBE, ODSO, MPRO, ISET, IOBJ, TRFN, DTPA, RSDS, ELEM, RSPC).',
+          },
+          object_name: {
+            type: 'string',
+            description: 'Technical name of the object.',
+          },
+          source_system: {
+            type: 'string',
+            description: 'Required when object_type is RSDS (logical source system name).',
+          },
+          format: {
+            type: 'string',
+            enum: ['text', 'json'],
+            description: 'Output format. "text" (default): readable assessment. "json": machine-consumable payload (includes artifact skeleton).',
+          },
+        },
+        required: ['object_type', 'object_name'],
+      },
+    },
+    {
+      name: 'bw_migration_plan',
+      description:
+        'Produce a dependency-ordered WAVE PLAN for migrating a classic BW landscape to SAP Datasphere. ' +
+        'Groups the inventory into five waves — Foundation (master data & sources) → Persistence (tables) → ' +
+        'Combination (views) → Movement (flows) → Orchestration & consumption — and reports per-wave object ' +
+        'counts plus high-complexity / manual-review risk. Use after bw_migration_inventory to plan the sequence.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          search_term: {
+            type: 'string',
+            description: 'Search pattern to scope the landscape (wildcards supported). Default "*".',
+          },
+          format: {
+            type: 'string',
+            enum: ['text', 'json'],
+            description: 'Output format. "text" (default): readable wave plan. "json": machine-consumable payload.',
+          },
+        },
+        required: [],
+      },
+    },
+    {
+      name: 'bw_rfc_inventory',
+      description:
+        'Build a migration inventory for classic SAP BW WITHOUT the BW Modeling REST API — for ' +
+        'BW 7.3 (and other systems where /sap/bw/modeling is unavailable). Reads the BW metadata ' +
+        'directory tables (RSDCUBE → InfoCubes + MultiProviders, RSDODSO, RSDIOBJ, RSQISET, RSTRAN, ' +
+        'RSUPDINFO, RSBKDTP, RSDS, RSPCCHAIN, RSZCOMPDIR queries) via RFC_READ_TABLE over native RFC ' +
+        '(node-rfc), and annotates each object with its SAP Datasphere target exactly ' +
+        'like bw_migration_inventory. ' +
+        'Requires an RFC connection (BW_USER/BW_PASSWORD + BW_ASHOST/BW_SYSNR or BW_MSHOST), the ' +
+        'SAP NW RFC SDK installed with the node-rfc package, and RFC_READ_TABLE (S_RFC/S_TABU) authorisation. ' +
+        'Use this when bw_migration_inventory reports a 7.3 capability warning. ' +
+        'NOTE: BW metadata column names are release-sensitive; a failed table is reported individually ' +
+        'while the others still run.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          object_types: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Optional list of types to read (e.g. ["CUBE","ODSO","TRFN"]). Omit for the default set (IOBJ, CUBE/MPRO, ODSO, ISET, TRFN, UPDR, DTPA, RSDS, RSPC, ELEM).',
+          },
+          row_limit: {
+            type: 'number',
+            description: 'Max rows per table (0 = all). Default 1000 to bound large landscapes.',
+          },
+          format: {
+            type: 'string',
+            enum: ['text', 'json'],
+            description: 'Output format. "text" (default): grouped report. "json": machine-consumable payload for the migration skill.',
+          },
+        },
+        required: [],
+      },
+    },
+    {
+      name: 'bw_rfc_object_detail',
+      description:
+        'Field-level detail for a single classic SAP BW object WITHOUT the modeling REST API — ' +
+        'the BW 7.3 companion to bw_rfc_inventory. Reads the object\'s association/detail tables ' +
+        'via RFC_READ_TABLE over native RFC (node-rfc): InfoObjects of a CUBE/MPRO (RSDCUBEIOBJ), ' +
+        'PartProviders of a MultiProvider, key/data fields of an ODSO (RSDODSOIOBJ), InfoObject ' +
+        'base/char/key-figure detail (RSDIOBJ/RSDCHA/RSDKYF), transformation and DTP source/target ' +
+        '(RSTRAN/RSBKDTP), DataSource fields (RSDS/RSDSSEGFD), and process-chain steps (RSPCCHAIN). ' +
+        'Requires the same setup as bw_rfc_inventory (RFC connection, SAP NW RFC SDK + node-rfc, ' +
+        'RFC_READ_TABLE authorisation). ' +
+        'NOTE: BW metadata column names are release-sensitive; each section is read independently ' +
+        'and its error reported in isolation.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          object_type: {
+            type: 'string',
+            description: 'TLOGO type of the object: CUBE, MPRO, ODSO, IOBJ, TRFN, DTPA, RSDS, or RSPC.',
+          },
+          object_name: {
+            type: 'string',
+            description: 'Technical name of the object (e.g. "ZCUBE1", "0MATERIAL").',
+          },
+          row_limit: {
+            type: 'number',
+            description: 'Max rows per detail section (0 = all). Default 0.',
+          },
+          format: {
+            type: 'string',
+            enum: ['text', 'json'],
+            description: 'Output format. "text" (default): grouped report. "json": machine-consumable payload.',
+          },
+        },
+        required: ['object_type', 'object_name'],
+      },
+    },
   ],
 }));
 
@@ -2493,6 +2666,52 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         );
         break;
 
+      case 'bw_migration_inventory':
+        text = await bwMigrationInventory(
+          client,
+          (args?.search_term as string | undefined) ?? '*',
+          args?.object_types as string[] | undefined,
+          (args?.format as 'text' | 'json' | undefined) ?? 'text',
+        );
+        break;
+
+      case 'bw_migration_assess':
+        text = await bwMigrationAssess(
+          client,
+          args?.object_type as string,
+          args?.object_name as string,
+          args?.source_system as string | undefined,
+          (args?.format as 'text' | 'json' | undefined) ?? 'text',
+        );
+        break;
+
+      case 'bw_migration_plan':
+        text = await bwMigrationPlan(
+          client,
+          (args?.search_term as string | undefined) ?? '*',
+          (args?.format as 'text' | 'json' | undefined) ?? 'text',
+        );
+        break;
+
+      case 'bw_rfc_inventory':
+        text = await bwRfcInventory(
+          getRfcClient(),
+          args?.object_types as string[] | undefined,
+          (args?.row_limit as number | undefined) ?? 1000,
+          (args?.format as 'text' | 'json' | undefined) ?? 'text',
+        );
+        break;
+
+      case 'bw_rfc_object_detail':
+        text = await bwRfcObjectDetail(
+          getRfcClient(),
+          args?.object_type as string,
+          args?.object_name as string,
+          (args?.row_limit as number | undefined) ?? 0,
+          (args?.format as 'text' | 'json' | undefined) ?? 'text',
+        );
+        break;
+
       default:
         throw new McpError(ErrorCode.MethodNotFound, `Unknown tool: ${name}`);
     }
@@ -2520,6 +2739,14 @@ async function main(): Promise<void> {
   await server.connect(transport);
   // Log to stderr only (stdout is used for MCP protocol messages)
   process.stderr.write('bw-modeling-mcp server started\n');
+
+  // Close the native RFC connection cleanly on shutdown.
+  const shutdown = async () => {
+    if (rfcClient) await rfcClient.close();
+    process.exit(0);
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
 }
 
 main().catch((err) => {
